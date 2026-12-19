@@ -13,6 +13,7 @@ Unofficial [WLED Moon Modules](https://mm.kno.wled.ge/) builds for [QuinLED](htt
 
 - [Adafruit Matrix Portal S3](https://www.adafruit.com/product/5778)
  with [HUB75 support](https://mm.kno.wled.ge/2D/HUB75/)
+- [Waveshare ESP32-S3-RGB-Matrix](https://www.waveshare.com/esp32-s3-rgb-matrix.htm) with HUB75 support
 - [Lilygo T7 S3](https://lilygo.cc/en-us/products/t7-s3) for [MOONHUB75](https://github.com/MoonModules/Hardware/tree/main/MOONHUB75)
 - [Ai Thinker ESP32-A1S Audio Kit](https://www.amazon.com/EC-Buying-ESP32-Audio-Kit-Development-ESP32-A1S/dp/B0B63KZ6C1) as a **dedicated audio sender**
 
@@ -60,6 +61,19 @@ Unofficial [WLED Moon Modules](https://mm.kno.wled.ge/) builds for [QuinLED](htt
 1. Profit
 
     Factory and OTA bins are emitted to `build/`.
+
+### Waveshare ESP32-S3-RGB-Matrix
+
+After checkout, run both steps from the repository root. The build temporarily patches MoonModules v14.7.1 for the HUB75 and SD pin assignments and to avoid waiting for a USB host during startup.
+
+```bash
+make build-prep PIO_ENVS=waveshare_esp32s3_32MB_hub75
+make build GIT_REF=v14.7.1 PIO_ENVS=waveshare_esp32s3_32MB_hub75
+```
+
+The default is one 32×32 panel. Set the panel dimensions and chain layout in WLED. At 256×64, MoonModules uses four bits per channel with the RGB pixel buffer in PSRAM and the DMA buffer in internal RAM.
+
+Audio defaults to network receive and microSD starts disabled. Local audio and SPI microSD are experimental and have not been verified on hardware. The defaults are I²S data 39, WS 38, BCLK 43, MCLK 12 and global I²C SDA 47 / SCL 48. Keep `WLED_DEBUG` disabled because MoonModules reserves GPIO43 for debug output even when using USB CDC.
 
 ## Flashing
 

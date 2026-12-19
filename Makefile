@@ -253,7 +253,15 @@ build: ## Compile the project source files (envs from platform_override.ini [pla
 	@$(call require_envs)
 	for env in $(PIO_ENVS); do
 		echo "Building env: $$env"
-		$(PIO) run -e "$$env"
+		(
+			# MM v14.7.1 needs Waveshare pin assignments and nonblocking USB logging.
+			if [[ "$$env" == waveshare_esp32s3_32MB_hub75 ]]; then
+				patch_file="$(REPO_ROOT)/scripts/waveshare.patch"
+				git -C "$(WLEDMM_DIR)" apply "$$patch_file"
+				trap 'git -C "$(REPO_ROOT)/$(WLEDMM_DIR)" apply -R "$$patch_file"' EXIT
+			fi
+			$(PIO) run -e "$$env"
+		)
 		$(MAKE) move-bins PIO_ENVS="$$env"
 		$(WITH_BUILDER) bash -lc "../scripts/pio_stage_boot_artifacts.sh \"$$env\""
 		$(WITH_BUILDER) bash -lc "../scripts/make_factory.sh \"$$env\""

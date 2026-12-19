@@ -30,6 +30,7 @@ env:
     quinled_diguno_eth
     quinled_diguno_eth_temp
     quinled_diguno_temp
+    waveshare_esp32s3_32MB_hub75
 
 jobs:
   compute-targets:

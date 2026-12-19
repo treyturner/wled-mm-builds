@@ -1,0 +1,62 @@
+diff --git a/usermods/sd_card/usermod_sd_card.h b/usermods/sd_card/usermod_sd_card.h
+index 5dac791..3036463 100644
+--- a/usermods/sd_card/usermod_sd_card.h
++++ b/usermods/sd_card/usermod_sd_card.h
+@@ -19,3 +19,3 @@
+ #elif defined(WLED_USE_SD_SPI)
+-  SPIClass spiPort = SPIClass(VSPI);
++  SPIClass spiPort = SPIClass(FSPI);
+ #endif
+@@ -29,6 +29,6 @@ class UsermodSdCard : public Usermod {
+     #ifdef WLED_USE_SD_SPI
+-      int8_t configPinSourceSelect = 16;
+-      int8_t configPinSourceClock = 14;
+-      int8_t configPinPoci = 36; // confusing names? Then have a look :)
+-      int8_t configPinPico = 15; // https://www.oshwa.org/a-resolution-to-redefine-spi-signal-names/
++      int8_t configPinSourceSelect = UM_SD_SELECT;
++      int8_t configPinSourceClock = UM_SD_CLOCK;
++      int8_t configPinPoci = UM_SD_POCI; // confusing names? Then have a look :)
++      int8_t configPinPico = UM_SD_PICO; // https://www.oshwa.org/a-resolution-to-redefine-spi-signal-names/
+
+@@ -192,3 +192,3 @@ class UsermodSdCard : public Usermod {
+ const char UsermodSdCard::_name[] PROGMEM = "SD Card";
+-bool UsermodSdCard::configSdEnabled = true;
++bool UsermodSdCard::configSdEnabled = false;
+
+diff --git a/wled00/bus_manager.cpp b/wled00/bus_manager.cpp
+index 9aff4ac..25cc27e 100644
+--- a/wled00/bus_manager.cpp
++++ b/wled00/bus_manager.cpp
+@@ -789,3 +789,6 @@ BusHub75Matrix::BusHub75Matrix(BusConfig &bc) : Bus(bc.type, bc.start, bc.autoWh
+
+-  #if defined(MOONHUB_S3_PINOUT)
++  #if defined(WAVESHARE_S3_PINOUT)
++  // R1 G1 B1 R2 G2 B2 A B C D E LAT OE CLK
++  mxconfig.gpio = {4, 5, 6, 7, 15, 16, 18, 8, 3, 42, 9, 40, 2, 41};
++  #elif defined(MOONHUB_S3_PINOUT)
+   USER_PRINTLN("MatrixPanel_I2S_DMA - T7 S3 with PSRAM, MOONHUB pinout");
+diff --git a/wled00/wled.h b/wled00/wled.h
+index 751411d..d123a66 100644
+--- a/wled00/wled.h
++++ b/wled00/wled.h
+@@ -909,3 +909,8 @@ WLED_GLOBAL volatile uint8_t jsonBufferLock _INIT(0);
+ #define USER_PRINTF(x...)  DEBUGOUTF(x)
+-#define USER_FLUSH()       DEBUGOUTFlush()
++#if defined(WAVESHARE_S3_PINOUT) && ARDUINO_USB_CDC_ON_BOOT
++  // Arduino 2.0.9 HWCDC::flush waits indefinitely if the host stops reading.
++  #define USER_FLUSH() do {} while (0)
++#else
++  #define USER_FLUSH() DEBUGOUTFlush()
++#endif
+ // WLEDMM end
+diff --git a/wled00/wled_serial.cpp b/wled00/wled_serial.cpp
+index d152ab0..a087a5d 100644
+--- a/wled00/wled_serial.cpp
++++ b/wled00/wled_serial.cpp
+@@ -78,4 +78,4 @@ void sendBytes(){
+ bool canUseSerial(void) {   // WLEDMM returns true if Serial can be used for debug output (i.e. not configured for other purpose)
+-  #if defined(CONFIG_IDF_TARGET_ESP32C3) && ARDUINO_USB_CDC_ON_BOOT && !defined(WLED_DEBUG_HOST)
+-  //  on -C3, USB CDC blocks if disconnected! so check if Serial is active before printing to it.
++  #if ARDUINO_USB_CDC_ON_BOOT && (defined(WAVESHARE_S3_PINOUT) || (defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(WLED_DEBUG_HOST)))
++  // Skip USB CDC logging until a host is connected.
+   if (!Serial) return false;

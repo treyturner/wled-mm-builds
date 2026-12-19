@@ -236,6 +236,11 @@ for env in "$@"; do
   if [[ "$chip_norm" =~ ^(esp32s3|esp32c2|esp32c3|esp32c6|esp32h2)$ ]]; then
     boot_off="0x0"
   fi
+  # Preserve the OPI bootloader settings for the Waveshare WROOM-2.
+  flash_mode_arg="$FLASH_MODE"
+  if [[ "$env" == waveshare_esp32s3_32MB_hub75 ]]; then
+    flash_mode_arg="keep"
+  fi
   flash_size_arg="$FLASH_SIZE"
   if [[ "$chip_norm" == "esp32s3" ]]; then
     flash_size_arg="keep"
@@ -274,7 +279,7 @@ for env in "$@"; do
   mkdir -p "$WLED_DIR/build_output/factory"
   "${esptool_cmd[@]}" --chip "$esptool_chip" merge_bin \
     -o "$factory_tmp" \
-    --flash_mode "$FLASH_MODE" --flash_size "$flash_size_arg" \
+    --flash_mode "$flash_mode_arg" --flash_size "$flash_size_arg" \
     "$boot_off" "$bootloader" \
     0x8000 "$partitions" \
     0xE000 "$bootapp0" \
