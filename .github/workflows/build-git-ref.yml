@@ -19,6 +19,10 @@ on:
       git-ref:
         description: WLED-MM Git ref (tag/branch/SHA) to build. Defaults to latest release
         required: false
+      publish:
+        description: Publish the compiled firmware as a release
+        type: boolean
+        default: true
 
 env:
   ENV_LIST: |
@@ -31,6 +35,8 @@ env:
     quinled_diguno_eth_temp
     quinled_diguno_temp
     waveshare_esp32s3_32MB_hub75
+
+permissions: {}
 
 jobs:
   compute-targets:
@@ -49,14 +55,18 @@ jobs:
 
   prep-build:
     runs-on: ubuntu-latest
-    name: Checkout code, install deps, package and upload repo for build fork
+    name: Checkout code, install deps, and package build inputs
+    permissions:
+      contents: read
     outputs:
-      version: ${{ steps.upstream.outputs.version }}
+      upstream-short-sha: ${{ steps.checkout.outputs.short_sha }}
       git-ref: ${{ inputs['git-ref'] != '' && inputs['git-ref'] || steps.upstream.outputs.git_ref }}
       repo-artifact-id: ${{ steps.upload.outputs['artifact-id'] }}
     steps:
       - name: Checkout build repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Fetch latest upstream release version
         if: ${{ github.event_name == 'push' || inputs['git-ref'] == '' }}
@@ -64,34 +74,41 @@ jobs:
         shell: bash -euo pipefail {0}
         env:
           UPSTREAM_REPO: MoonModules/WLED-MM
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(curl -fsSL \
-            -H "Authorization: Bearer ${{ secrets.GH_PAT_WLED_MM_FETCH }}" \
-            "${{ github.api_url }}/repos/${UPSTREAM_REPO}/releases/latest" \
-            | jq -r '.tag_name | ltrimstr("v")')
-
-          if [[ -z "$version" || "$version" == "null" ]]; then
-            echo "ERROR: Unable to determine latest upstream release tag."
-            exit 1
+          url="${{ github.api_url }}/repos/${UPSTREAM_REPO}/releases/latest"
+          # Use the job token's API quota when it can read the public upstream.
+          if ! release=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -fsS -H @- "$url"); then
+            release=$(curl -fsS --retry 3 "$url")
           fi
-
-          { echo "version=$version"
-            echo "git_ref=v$version"
-          } | tee -a "$GITHUB_OUTPUT"
+          tag=$(jq -er '.tag_name | strings | select(length > 0)' <<< "$release")
+          printf 'git_ref=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
       - name: Checkout upstream Git ref
+        id: checkout
         env:
           GIT_REF: ${{ inputs['git-ref'] != '' && inputs['git-ref'] || steps.upstream.outputs.git_ref }}
-        run: make checkout GIT_REF="$GIT_REF" GH_PAT="${{ secrets.GH_PAT_WLED_MM_FETCH }}"
+        run: |
+          make checkout GIT_REF="$GIT_REF"
+          short_sha=$(git -C WLED-MM rev-parse --short=7 HEAD)
+          printf 'short_sha=%s\n' "$short_sha" >> "$GITHUB_OUTPUT"
 
       - name: Collect dependencies and prepare toolchains
         run: make build-prep ENV_LIST="$ENV_LIST"
 
       - name: Package workspace
         run: |
-          tar -czf /tmp/repo.tgz .
-          echo "moving /tmp/repo.tgz ($(du -h --apparent-size -- "/tmp/repo.tgz" | cut -f1)) to $(pwd)..."
-          mv /tmp/repo.tgz repo.tgz
+          # Preserve the upstream checkout for Git-based build steps without copying Git config.
+          git_files=(HEAD index objects refs)
+          for file in packed-refs shallow; do
+            if [[ -f "WLED-MM/.git/$file" ]]; then
+              git_files+=("$file")
+            fi
+          done
+          tar -cf "$RUNNER_TEMP/wled-git.tar" -C WLED-MM/.git "${git_files[@]}"
+          tar -czf repo.tgz --exclude=.git \
+            Makefile platformio_override.ini scripts WLED-MM .platformio \
+            -C "$RUNNER_TEMP" wled-git.tar
 
       - name: Upload workspace
         id: upload
@@ -115,7 +132,10 @@ jobs:
       - name: Extract workspace
         run: |
           tar -xzf repo.tgz
-          rm repo.tgz
+          mkdir WLED-MM/.git
+          tar -xf wled-git.tar -C WLED-MM/.git
+          git -C WLED-MM remote add origin https://github.com/MoonModules/WLED-MM.git
+          rm repo.tgz wled-git.tar
 
       - name: Build
         env:
@@ -131,7 +151,7 @@ jobs:
           path: build/*
 
   publish:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
     needs: [prep-build, build]
     runs-on: ubuntu-latest
     permissions:
@@ -175,21 +195,17 @@ jobs:
           GIT_REF: ${{ inputs['git-ref'] != '' && inputs['git-ref'] || needs.prep-build.outputs['git-ref'] }}
           REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.sha }}
+          UPSTREAM_SHORT_SHA: ${{ needs.prep-build.outputs.upstream-short-sha }}
         run: |
           tag="${GIT_REF}-${RUN_NUMBER}.${RUN_ATTEMPT}"
           if [[ "$GIT_REF" == "mdev" ]]; then
             # Stamp trunk builds with datetime and SHA
             dt="$(date -u +%Y%m%d%H%M%S)"
-            wled_dir="${WLEDMM_DIR:-WLED-MM}"
-            short_sha=""
-            if [[ -d "$wled_dir/.git" ]]; then
-              short_sha="$(git -C "$wled_dir" rev-parse --short=7 HEAD 2>/dev/null || true)"
-            fi
-            if [[ -z "$short_sha" ]]; then
+            if [[ -z "$UPSTREAM_SHORT_SHA" ]]; then
               echo "ERROR: Unable to determine short SHA for mdev release tag from WLED-MM."
               exit 1
             fi
-            tag="mdev-${dt}-${short_sha}-${RUN_ATTEMPT}"
+            tag="mdev-${dt}-${UPSTREAM_SHORT_SHA}-${RUN_ATTEMPT}"
           fi
 
           payload=$(jq -n \
